@@ -248,9 +248,9 @@ static void writeReport(const QString& outPath,
         }
         for (const auto& rec : fr.records) {
             QString name = "ПІБ: " + rec.first;
-            int length = name.length() - 5;
+            int length = name.length() - 3;
             QString top =       "  ┌" + QString(length, QChar(0x2500)) + "┐\n";
-            QString middle =    "     " + name + "\n";
+            QString middle =    "     " + name + "  \n";
             QString bottom =    "  └" + QString(length, QChar(0x2500)) + "┘\n";
 
             tempText += "  ↑ " + rec.second.first + "\n";
@@ -273,6 +273,8 @@ static void writeReport(const QString& outPath,
             }
             outText += tempText;
         }
+
+        tempText = "";
     }
 
     QFile f(outPath);
