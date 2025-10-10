@@ -238,9 +238,9 @@ static void writeReport(const QString& outPath,
         QString nameWithoutEnd = fr.fileName;
         nameWithoutEnd.replace(".txt", "");
         const QString head = (!fr.header.orderNo.isEmpty() || !fr.header.date.isEmpty())
-            ? QString("%1  (№ %2, %3):")
+            ? QString("%1 | Наказ командира військової частини А7031 (по стройовій частині) від %3 № %2")
                   .arg(nameWithoutEnd, fr.header.orderNo, fr.header.date)
-            : QString("%1 :").arg(nameWithoutEnd);
+            : QString("%1 | can't create Наказ командира військової частини А7031 (по стройовій частині)").arg(nameWithoutEnd);
         tempText += head + "\n";
         if (fr.records.isEmpty()) {
             tempText += "  (нема входжень ПІБ за заданими префіксами)\n\n";
@@ -363,7 +363,7 @@ int main(int argc, char** argv)
     // Process
     QList<FileResult> results;
     results.reserve(files.size());
-    for (const auto& fi : files) {
+    for (const auto& fi : std::as_const(files)) {
         auto r = processFile(fi, cfg.lastStem, cfg.firstStem, cfg.patrStem);
         if (!r.records.isEmpty()) {
             results.push_back(std::move(r));
