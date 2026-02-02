@@ -15,7 +15,9 @@ struct Config {
     QString fromDate;
     QString toDate;
     QString escapeDate;
-    bool isEscapeDate = true;
+    QString escapePatr;
+    bool isEscapeDate = false;
+    bool isEscapePatr = false;
 };
 
 static bool loadConfig(const QString& path, Config& cfg)
@@ -51,7 +53,20 @@ static bool loadConfig(const QString& path, Config& cfg)
             cfg.toDate = val;
         else if (key.compare("EscapeDate", Qt::CaseInsensitive) == 0)
             cfg.escapeDate = val;
+        else if (key.compare("EscapePatronymicName", Qt::CaseInsensitive) == 0)
+            cfg.escapePatr = val;
     }
+
+    if (cfg.escapePatr.compare("yes", Qt::CaseInsensitive) == 0)
+        cfg.isEscapePatr = true;
+    else if (cfg.escapePatr.compare("no", Qt::CaseInsensitive) == 0)
+        cfg.isEscapePatr = false;
+    else {
+        qDebug() << "!!!Error: Invalid data in EscapePatr, should containe only "
+                    "YER or NO, but has:"
+                 << cfg.escapePatr;
+    }
+
     return !cfg.rootDir.isEmpty() && !cfg.resultDir.isEmpty();
 }
 
@@ -95,37 +110,57 @@ struct HeaderInfo {
     QDate dt;
 };
 
-static QVector<NameOccur> findAllNameOccurrences(const QString& text,
+static QVector<NameOccur> findAllNameOccurrences(
+    const QString& text,
     const QString& lastStem,
     const QString& firstStem,
-    const QString& patrStem)
+    const QString& patrStem,
+    bool isEscapePatr)
 {
-    // Case-insensitive by comparing casefolded strings
     const QString Ls = lastStem.toCaseFolded();
     const QString Fs = firstStem.toCaseFolded();
     const QString Ps = patrStem.toCaseFolded();
 
-    // Tokenize Cyrillic words
+    // tokenize Cyrillic words
     QVector<QPair<QString, QPair<int, int>>> tokens;
     auto it = tokenRe.globalMatch(text);
     while (it.hasNext()) {
         auto m = it.next();
-        tokens.push_back({ m.captured(1), { m.capturedStart(), m.capturedEnd() } });
+        tokens.push_back({ m.captured(1),
+            { m.capturedStart(), m.capturedEnd() } });
     }
 
     QVector<NameOccur> out;
-    for (int i = 0; i + 2 < tokens.size(); ++i) {
+
+    const int step = isEscapePatr ? 2 : 3;
+    for (int i = 0; i + step - 1 < tokens.size(); ++i) {
+
         const QString& w1 = tokens[i].first;
         const QString& w2 = tokens[i + 1].first;
-        const QString& w3 = tokens[i + 2].first;
+
         const bool ok1 = Ls.isEmpty() || w1.toCaseFolded().startsWith(Ls);
         const bool ok2 = Fs.isEmpty() || w2.toCaseFolded().startsWith(Fs);
-        const bool ok3 = Ps.isEmpty() || w3.toCaseFolded().startsWith(Ps);
-        if (ok1 && ok2 && ok3) {
-            out.push_back({ tokens[i].second.first, tokens[i + 2].second.second,
+
+        if (!ok1 || !ok2)
+            continue;
+
+        if (!isEscapePatr) {
+            const QString& w3 = tokens[i + 2].first;
+            const bool ok3 = Ps.isEmpty() || w3.toCaseFolded().startsWith(Ps);
+            if (!ok3)
+                continue;
+
+            out.push_back({ tokens[i].second.first,
+                tokens[i + 2].second.second,
                 w1 + " " + w2 + " " + w3 });
+        } else {
+            // Patronymic skipped
+            out.push_back({ tokens[i].second.first,
+                tokens[i + 1].second.second,
+                w1 + " " + w2 });
         }
     }
+
     return out;
 }
 
@@ -136,10 +171,10 @@ static QVector<OutlineLine> extractOutlines(const QString& text)
     while (it.hasNext()) {
         auto m = it.next();
         QString num = m.captured(1);
-        //num.replace(QRegularExpression(R"(\s*\.\s*)"), "."); // "1 . 2" -> "1.2"
-        // skip if it looks like a date (dd.mm.yyyy)
+        // num.replace(QRegularExpression(R"(\s*\.\s*)"), "."); // "1 . 2" -> "1.2"
+        //  skip if it looks like a date (dd.mm.yyyy)
         static QRegularExpression dateLike(R"(^\d{1,2}\.\d{1,2}\.\d{4}$)");
-        //static QRegularExpression dateLike(R"(^\d{1,2}\.\d{1,2}\.\d{4}$)");
+        // static QRegularExpression dateLike(R"(^\d{1,2}\.\d{1,2}\.\d{4}$)");
         if (dateLike.match(num).hasMatch()) {
             continue; // ignore this match
         }
@@ -195,7 +230,7 @@ struct FileResult {
 static FileResult processFile(const QFileInfo& fi,
     const QString& lastStem,
     const QString& firstStem,
-    const QString& patrStem)
+    const QString& patrStem, bool isEscapePatr)
 {
     FileResult R;
     R.fileName = fi.fileName();
@@ -203,7 +238,8 @@ static FileResult processFile(const QFileInfo& fi,
 
     R.header = extractHeaderInfo(text, 500);
     const auto outlines = extractOutlines(text);
-    const auto occs = findAllNameOccurrences(text, lastStem, firstStem, patrStem);
+    const auto occs = findAllNameOccurrences(text, lastStem, firstStem, patrStem,
+        isEscapePatr);
 
     for (const auto& occ : occs) {
         QString above, below;
@@ -249,9 +285,9 @@ static void writeReport(const QString& outPath,
         for (const auto& rec : fr.records) {
             QString name = "ПІБ: " + rec.first;
             int length = name.length() - 3;
-            QString top =       "  ┌" + QString(length, QChar(0x2500)) + "┐\n";
-            QString middle =    "     " + name + "  \n";
-            QString bottom =    "  └" + QString(length, QChar(0x2500)) + "┘\n";
+            QString top = "  ┌" + QString(length, QChar(0x2500)) + "┐\n";
+            QString middle = "     " + name + "  \n";
+            QString bottom = "  └" + QString(length, QChar(0x2500)) + "┘\n";
 
             tempText += "  ↑ " + rec.second.first + "\n";
             tempText += top + middle + bottom;
@@ -364,7 +400,7 @@ int main(int argc, char** argv)
     QList<FileResult> results;
     results.reserve(files.size());
     for (const auto& fi : std::as_const(files)) {
-        auto r = processFile(fi, cfg.lastStem, cfg.firstStem, cfg.patrStem);
+        auto r = processFile(fi, cfg.lastStem, cfg.firstStem, cfg.patrStem, cfg.isEscapePatr);
         if (!r.records.isEmpty()) {
             results.push_back(std::move(r));
             ++numFiles;
