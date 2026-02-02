@@ -16,8 +16,11 @@ struct Config {
     QString toDate;
     QString escapeDate;
     QString escapePatr;
+    QString showNakazu;
+
     bool isEscapeDate = false;
     bool isEscapePatr = false;
+    bool isShowNakazu = false;
 };
 
 static bool loadConfig(const QString& path, Config& cfg)
@@ -55,6 +58,8 @@ static bool loadConfig(const QString& path, Config& cfg)
             cfg.escapeDate = val;
         else if (key.compare("EscapePatronymicName", Qt::CaseInsensitive) == 0)
             cfg.escapePatr = val;
+        else if (key.compare("ShowNakazu", Qt::CaseInsensitive) == 0)
+            cfg.showNakazu = val;
     }
 
     if (cfg.escapePatr.compare("yes", Qt::CaseInsensitive) == 0)
@@ -65,6 +70,16 @@ static bool loadConfig(const QString& path, Config& cfg)
         qDebug() << "!!!Error: Invalid data in EscapePatr, should containe only "
                     "YER or NO, but has:"
                  << cfg.escapePatr;
+    }
+
+    if (cfg.showNakazu.compare("yes", Qt::CaseInsensitive) == 0)
+        cfg.isShowNakazu = true;
+    else if (cfg.showNakazu.compare("no", Qt::CaseInsensitive) == 0)
+        cfg.isShowNakazu = false;
+    else {
+        qDebug() << "!!!Error: Invalid data in showNakazu, should containe only "
+                    "YER or NO, but has:"
+                 << cfg.showNakazu;
     }
 
     return !cfg.rootDir.isEmpty() && !cfg.resultDir.isEmpty();
@@ -257,7 +272,7 @@ static FileResult processFile(const QFileInfo& fi,
 }
 
 static void writeReport(const QString& outPath,
-    const QList<FileResult>& files)
+    const QList<FileResult>& files, bool showNakazu)
 {
     QString outText;
     auto printHeader = [&](const QString& label) {
@@ -268,16 +283,29 @@ static void writeReport(const QString& outPath,
 
     int lastYear = -1;
     bool printedOthers = false;
+
+    QString addNakazu = "";
+
     QString tempText = "";
 
     for (const auto& fr : files) {
         QString nameWithoutEnd = fr.fileName;
         nameWithoutEnd.replace(".txt", "");
-        const QString head = (!fr.header.orderNo.isEmpty() || !fr.header.date.isEmpty())
-            ? QString("%1 | Наказ командира військової частини А7031 (по стройовій частині) від %3 № %2")
-                  .arg(nameWithoutEnd, fr.header.orderNo, fr.header.date)
-            : QString("%1 | can't create Наказ командира військової частини А7031 (по стройовій частині)").arg(nameWithoutEnd);
+        QString head;
+        if (!fr.header.orderNo.isEmpty() || !fr.header.date.isEmpty()) {
+            QString nakaz = QString("Наказ командира військової частини А7031 (по стройовій частині) від %2 № %1;")
+                                .arg(fr.header.orderNo, fr.header.date);
+            head = QString("%1 | %2")
+                       .arg(nameWithoutEnd, nakaz);
+            if (showNakazu)
+                addNakazu += nakaz + "\n";
+
+        } else {
+            head = QString("%1 | can't create Наказ командира військової частини А7031 (по стройовій частині)").arg(nameWithoutEnd);
+        }
+
         tempText += head + "\n";
+
         if (fr.records.isEmpty()) {
             tempText += "  (нема входжень ПІБ за заданими префіксами)\n\n";
             continue;
@@ -311,6 +339,11 @@ static void writeReport(const QString& outPath,
         }
 
         tempText = "";
+    }
+
+    if (showNakazu) {
+        printHeader("НАКАЗИ");
+        outText += addNakazu;
     }
 
     QFile f(outPath);
@@ -448,7 +481,7 @@ int main(int argc, char** argv)
             return a.fileName < b.fileName;
         });
 
-    writeReport(outPath, results);
+    writeReport(outPath, results, cfg.isShowNakazu);
     qInfo() << "Results saved to:\t" << outPath;
     qDebug() << "Processed:" << allFiles << "files";
     qDebug() << "Files with found name:" << numFiles;
